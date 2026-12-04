@@ -1,97 +1,62 @@
 <div align="center">
 
-# magpie-checkin-relay-probe
+# magpie-checkin-relay-probe (Upstream Magpie Compatible)
 
 <p>
   <a href="README.md">简体中文</a> · <a href="README.en.md"><b>English</b></a>
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/Status-On--Demand%20%7C%20%E6%8C%89%E9%9C%80%E7%BB%B4%E6%8A%A4-d29922?style=flat-square" alt="Status: On-Demand" />
-  <img src="https://img.shields.io/badge/Version-v1.2.2-1f6feb?style=flat-square" alt="Version v1.2.2" />
-  <img src="https://img.shields.io/badge/Magpie-2.4.0%2B-339933?style=flat-square" alt="Magpie 2.4.0+" />
+  <img src="https://img.shields.io/badge/Version-v1.2.2--vanilla.1-1f6feb?style=flat-square" alt="Version v1.2.2-vanilla.1" />
+  <img src="https://img.shields.io/badge/Upstream-yetone%2Fmagpie-339933?style=flat-square" alt="Upstream yetone/magpie" />
   <img src="https://img.shields.io/badge/License-MIT-6e7681?style=flat-square" alt="License MIT" />
 </p>
 
-<p><b>Check-in &amp; Relay Probe — Unified Magpie Page Plugin</b><br/>
-A dual-tab Magpie page plugin combining multi-vendor daily check-in and relay behavioral fingerprint probing in a single npm-maintained package.</p>
+<p><b>Check-in &amp; Relay Probe — Upstream Magpie Compatible Edition</b><br/>
+Adapted from <a href="https://github.com/Fish-under-sea/magpie-checkin-relay-probe">Fish-under-sea/magpie-checkin-relay-probe</a> to run on upstream <a href="https://github.com/yetone/magpie">yetone/magpie</a> without nested iframes or custom FISH Dock host calls.</p>
 
 </div>
 
-> [!NOTE]
-> **Maintenance Status: On-Demand** — Feature-complete and maintained on demand (bug fixes and community PRs). For flagship projects, visit [Fish-under-sea](https://github.com/Fish-under-sea).
+---
+
+## ✨ What Changed for Upstream Magpie
+
+The upstream plugin relies on FISH Dock's Magpie patches (relaxing `frame-ancestors 'self'` / `frame-src`, serving `_magpie/bridge.js` in subpaths, and exposing `magpie.call` / `checkin:state` / `relay:*`). On vanilla `yetone/magpie`:
+
+- Nested `<iframe>` sub-pages are blocked by `sandbox allow-scripts` + `frame-ancestors 'self'` + `frame-src 'none'` (`ERR_BLOCKED_BY_RESPONSE`).
+- `magpie.call` and internal `checkin:*` / `relay:*` handlers do not exist.
+
+This fork adapts the plugin using upstream Magpie's built-in `magpie.page.service` mechanism:
+
+1. **Single-document dual tabs (`ui/`)**: Check-in and Relay Probe render inside one HTML page with scoped IDs/CSS and zero nested `<iframe>` elements.
+2. **CSP-compliant bootloader (`page/`)**: Classic script (`page/boot.js`) reads theme/language/tokens from `_magpie/bridge.js` and navigates to the plugin's own loopback service (`http://127.0.0.1:3489/` or `magpie.service` under `magpie web`).
+3. **Self-hosted local backend (`index.mjs`, `lib/`)**:
+   - **Check-in (`lib/checkin.mjs`)**: Aggregates state from Magpie's config directory (`settings.json`, `plugins.json`, `plugin-providers.json`, `plugin-auth.json`, `plugin-checkin.json`, `credits-daily.json`), persists toggles atomically to `settings.json`, and executes `magpie accounts checkin --json`.
+   - **Relay Probe (`lib/relay.mjs`)**: Implements the B1 thinking-signature replay/tamper probe, C1 `count_tokens` vs `usage.input_tokens` check, C2 cross-generation tokenizer comparison, and verdict scoring, saving config to `relay-probe.json`.
+4. **Port handover on host recycle (`index.mjs`)**: Retries `EADDRINUSE` during retiring-host overlap and closes keep-alive sockets immediately on `stdin` close.
 
 ---
 
-## ✨ Dual-Tab Overview
+## 📦 Installation
 
-Published as `@fish-under-sea/magpie-checkin-relay-probe`, this package merges the built-in **Check-in** and **Relay Probe** pages under a lightweight tab shell and bridge relay while keeping both pages' original scripts, icons, and styles intact:
-
-| Tab | Capabilities | Host Permissions / Calls |
-| :--- | :--- | :--- |
-| **Check-in** | Shows per-provider accounts, today's earned points, and streaks; per-provider/account toggles, manual check-in trigger, and pre-installed plugin branding toggle | Reads `checkin:state`; calls `checkin:set-provider`, `checkin:set-account`, `checkin:run`, `checkin:refresh`, `brand:status`, `brand:set` |
-| **Relay Probe** | Accepts a relay Base URL and API Key; asks Magpie core to run three behavioral fingerprint probes (signature replay, token count reconciliation, cross-generation tokenizer) and reports a three-tier verdict | Calls `relay:view`, `relay:save`, `relay:start`, `relay:status`, `relay:stop`, `magpie:open-external` |
-
-- **Daily points display**: SenseTime Raccoon accounts display **400 pts** per check-in to match actual credited rewards (`DAILY_FIXED` in `page/checkin/view.js`); all other providers display the value reported by `checkin:state` (or *Not reported* when absent).
-- **Strict sandbox**: Host CSP enforces `connect-src 'none'`; the page makes zero direct network calls and delegates all actions through `magpie.call`.
-
----
-
-## 🪟 Liquid Glass Support (Magpie 2.4.0+)
-
-Both sub-pages and the tab shell implement Magpie 2.4.0+ Liquid Glass hooks (`docs/developers/liquid-glass-hooks.md`):
-
-- Background fill and blur bind to `--magpie-glass-<region>-fill` and `--magpie-glass-<region>-blur`, toggled via `html[data-magpie-glass]` injected by `_magpie/bridge.js` and relayed into child frames.
-- Cards (`.vendor`, `.look`, `.card`), shell background, and tab bar use the **content** region; buttons and switches use **control**; child frame `html`/`body` stay transparent to avoid double-stacking layers.
-- Preserves a 1px gradient highlight border at `fill=0`, and falls back cleanly to solid backgrounds when glass is disabled, on older hosts, without `backdrop-filter`, or under `prefers-reduced-transparency` / `forced-colors`.
-
----
-
-## 🧩 Architecture & Why Iframes
+Add directly in upstream Magpie's Plugins view:
 
 ```text
-page/
-├── index.html      Tab bar + two child iframes
-├── app.js          Tab switching, lazy loading, and bridge relay entry
-├── relay.js        Pure message-relay logic between child frames and Magpie host (unit-tested)
-├── style.css       Tab bar & frame layout using --magpie-* theme tokens
-├── icon.png / svg  Sidebar & plugin-list icons
-├── checkin/        Check-in page (preserved verbatim)
-└── relay/          Relay probe page (preserved verbatim)
+github:zionad1988/magpie-checkin-relay-probe
 ```
 
-Because each sub-page assumes it owns the full document (global DOM IDs and standalone stylesheets), each runs in its own `<iframe>`. Child `_magpie/bridge.js` instances talk to `parent`, while `relay.js` remaps message IDs to/from the Magpie host, broadcasts theme and visibility updates to both frames, and forwards `size` / `error` events appropriately.
-
----
-
-## 📦 Host Requirements & Installation
-
-### Host Requirements (FISH Dock bundled Magpie `v0.1.3140+fish.24`+)
-
-1. Plugin page CSP `frame-src` allows loading iframes from its own plugin directory.
-2. `_magpie/bridge.js` is served at any subpath depth (`checkin/`, `relay/`).
-3. All 12 methods in `magpie.calls` are allowlisted in host `PageCalls` (`checkin:*` ×5, `relay:*` ×5, `brand:*` ×2, `magpie:open-external`).
-
-### Installation
-
-- **Magpie Plugins UI**: Add plugin `@fish-under-sea/magpie-checkin-relay-probe`.
-- **Bundled via FISH Dock**: Dock writes `@fish-under-sea/magpie-checkin-relay-probe@latest` to Magpie's `plugins.json`, so Magpie's built-in updater installs and upgrades new versions directly from npm without waiting for a Dock release.
+Or point `plugins.json` to a local clone directory. Port defaults to `3489` and can be customized via plugin option `port`.
 
 ---
 
 ## 🧪 Testing
 
 ```bash
-node --test --test-isolation=none "test/*.test.mjs"
-node --test --test-isolation=none "page/relay/app.test.mjs"
+node --test "test/*.test.mjs"
 ```
-
-- `test/relay.test.mjs` — shell bridge-relay unit tests
-- `test/checkin-view.test.mjs` — check-in view unit tests
-- `page/relay/app.test.mjs` — relay probe page unit tests
 
 ---
 
 ## 📄 License
 
-[MIT](LICENSE) — Page code and icons originate from FISH Dock's built-in Magpie components by the same author.
+[MIT](LICENSE) — UI & probe design derived from [Fish-under-sea/magpie-checkin-relay-probe](https://github.com/Fish-under-sea/magpie-checkin-relay-probe).

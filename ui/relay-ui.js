@@ -1,26 +1,15 @@
-// 中转站探针的页面状态机。页面跑在 magpie 沙箱帧里（CSP connect-src
-// 'none'），所以这里一句 fetch 都没有：所有动作都经 magpie.call 交给 magpie
-// 本体执行，页面只负责表单、轮询与呈现。
-//
-// 三条规矩写在代码里：
-//   1. 配置读回之前，按钮一律 disabled——用户不该对着一个还不知道存了什么
-//      的表单点"开始"。
-//   2. 一轮探测只在 status 离开 running 时结束；轮询有代（generation）号，
-//      停止之后迟到的那次响应不许把界面改回"运行中"。
-
 const POLL_MS = 1500;
-
 const PROBE_LABELS = { B1: "签名重放（B1）", C1: "计数对账（C1）", C2: "跨代 tokenizer（C2）" };
 
-export function createRelayPage({ magpie, doc, timers, pollMs = POLL_MS }) {
+export function createRelayPage({ api, doc, timers, pollMs = POLL_MS }) {
   const el = (id) => doc.getElementById(id);
   const clock = timers || { set: (fn, ms) => setTimeout(fn, ms), clear: (id) => clearTimeout(id) };
 
   const state = {
-    loaded: false,     // 配置读回来了吗
-    running: false,    // 这一轮探测还在跑
-    status: "idle",    // idle / running / done / error / stopped
-    generation: 0,     // 每开始/停止一轮 +1，用来丢弃迟到的响应
+    loaded: false,
+    running: false,
+    status: "idle",
+    generation: 0,
     report: null,
     error: "",
     timer: null,
@@ -28,38 +17,36 @@ export function createRelayPage({ magpie, doc, timers, pollMs = POLL_MS }) {
   };
 
   function notice(text) {
-    const node = el("notice");
+    const node = el("rl-notice");
     if (node) node.textContent = text || "";
   }
 
   function setBusy(busy) {
     state.running = busy;
-    const start = el("start");
-    const stop = el("stop");
-    const save = el("save");
-    // 读回之前 disabled；跑起来之后 save/start 也 disabled（改地址会让这一轮
-    // 的结果对不上），stop 反过来只在跑的时候可点。
-    if (start) start.disabled = !state.loaded || busy;
-    if (save) save.disabled = !state.loaded || busy;
-    if (stop) stop.disabled = !state.loaded || !busy;
+    const startBtn = el("rl-start");
+    const stopBtn = el("rl-stop");
+    const saveBtn = el("rl-save");
+    if (startBtn) startBtn.disabled = !state.loaded || busy;
+    if (saveBtn) saveBtn.disabled = !state.loaded || busy;
+    if (stopBtn) stopBtn.disabled = !state.loaded || !busy;
   }
 
   function fill(config) {
     if (!config) return;
     const fields = {
-      baseUrl: config.baseUrlRaw || config.baseUrl || "",
-      model: config.model || "",
-      comparisonModel: config.comparisonModel || "",
-      authMode: config.authMode || "auto",
-      apiVersion: config.apiVersion || "",
-      timeoutMs: config.timeoutMs ?? "",
+      "rl-baseUrl": config.baseUrlRaw || config.baseUrl || "",
+      "rl-model": config.model || "",
+      "rl-comparisonModel": config.comparisonModel || "",
+      "rl-authMode": config.authMode || "auto",
+      "rl-apiVersion": config.apiVersion || "",
+      "rl-timeoutMs": config.timeoutMs ?? "",
     };
     for (const [id, value] of Object.entries(fields)) {
       const node = el(id);
       if (node) node.value = String(value);
     }
     state.hasKey = Boolean(config.hasKey);
-    const keyNode = el("keyState");
+    const keyNode = el("rl-keyState");
     if (keyNode) {
       keyNode.textContent = config.hasKey
         ? `已保存 Key：${config.keyHint || "••••"}（留空则沿用）`
@@ -72,23 +59,23 @@ export function createRelayPage({ magpie, doc, timers, pollMs = POLL_MS }) {
       const node = el(id);
       return node ? String(node.value ?? "").trim() : "";
     };
-    const timeoutText = value("timeoutMs");
+    const timeoutText = value("rl-timeoutMs");
     return {
-      baseUrl: value("baseUrl"),
-      apiKey: value("apiKey"),
-      model: value("model"),
-      comparisonModel: value("comparisonModel"),
-      authMode: value("authMode"),
-      apiVersion: value("apiVersion"),
+      baseUrl: value("rl-baseUrl"),
+      apiKey: value("rl-apiKey"),
+      model: value("rl-model"),
+      comparisonModel: value("rl-comparisonModel"),
+      authMode: value("rl-authMode"),
+      apiVersion: value("rl-apiVersion"),
       timeoutMs: timeoutText ? Number(timeoutText) : 0,
     };
   }
 
   function paintReport(report) {
-    const verdictNode = el("verdict");
-    const signalsNode = el("signals");
-    const caveatNode = el("caveat");
-    const probesNode = el("probes");
+    const verdictNode = el("rl-verdict");
+    const signalsNode = el("rl-signals");
+    const caveatNode = el("rl-caveat");
+    const probesNode = el("rl-probes");
     if (!report) {
       if (verdictNode) verdictNode.textContent = "还没有探测结果。";
       if (signalsNode) signalsNode.replaceChildren();
@@ -127,11 +114,9 @@ export function createRelayPage({ magpie, doc, timers, pollMs = POLL_MS }) {
     }
   }
 
-  // load 把存好的配置读回表单。读回来之前按钮是 disabled，所以它失败时也只
-  // 是启用不了——不会留下一个"看起来能点"的按钮。
   async function load() {
     try {
-      const view = await magpie.call("relay:view", {});
+      const view = await api.view();
       fill(view?.config);
       state.loaded = true;
       state.status = view?.state?.status || "idle";
@@ -155,10 +140,10 @@ export function createRelayPage({ magpie, doc, timers, pollMs = POLL_MS }) {
   async function save() {
     if (!state.loaded) return state;
     try {
-      const view = await magpie.call("relay:save", readForm());
+      const view = await api.save(readForm());
       fill(view?.config);
-      const key = el("apiKey");
-      if (key) key.value = "";   // 存过就不再留在输入框里
+      const key = el("rl-apiKey");
+      if (key) key.value = "";
       notice("已保存。");
     } catch (error) {
       notice(`保存失败：${error?.message || error}`);
@@ -175,14 +160,13 @@ export function createRelayPage({ magpie, doc, timers, pollMs = POLL_MS }) {
     state.error = "";
     notice("探测中：签名重放、计数对账、跨代对比依次进行，可能需要几十秒。");
     try {
-      await magpie.call("relay:start", {});
+      await api.start();
     } catch (error) {
       if (generation === state.generation) {
         setBusy(false);
         state.status = "error";
         state.error = String(error?.message || error);
         notice(`没能开始：${state.error}`);
-        return state;
       }
       return state;
     }
@@ -190,12 +174,10 @@ export function createRelayPage({ magpie, doc, timers, pollMs = POLL_MS }) {
     return state;
   }
 
-  // poll 一直读到 status 离开 running。代（generation）对不上的一律丢弃：
-  // 用户点了停止之后，那次还在路上的响应不许把界面改回"运行中"。
   async function poll(generation) {
     if (generation !== state.generation) return;
     try {
-      const snapshot = await magpie.call("relay:status", {});
+      const snapshot = await api.status();
       if (generation !== state.generation) return;
       const status = snapshot?.status || "idle";
       state.status = status;
@@ -220,7 +202,6 @@ export function createRelayPage({ magpie, doc, timers, pollMs = POLL_MS }) {
   }
 
   async function stop() {
-    // 先让这一轮作废，再发停止：迟到的 status 会因为代号对不上被丢掉。
     state.generation += 1;
     if (state.timer !== null) {
       clock.clear(state.timer);
@@ -230,7 +211,7 @@ export function createRelayPage({ magpie, doc, timers, pollMs = POLL_MS }) {
     state.status = "stopped";
     notice("已停止。");
     try {
-      await magpie.call("relay:stop", {});
+      await api.stop();
     } catch (error) {
       notice(`停止请求失败：${error?.message || error}`);
     }
@@ -238,41 +219,16 @@ export function createRelayPage({ magpie, doc, timers, pollMs = POLL_MS }) {
   }
 
   function mount() {
-    setBusy(false);      // 配置没读回来之前，三个按钮都 disabled
+    setBusy(false);
     const on = (id, fn) => {
       const node = el(id);
       if (node) node.addEventListener("click", () => void fn());
     };
-    on("save", save);
-    on("start", start);
-    on("stop", stop);
+    on("rl-save", save);
+    on("rl-start", start);
+    on("rl-stop", stop);
     return load();
   }
 
   return { mount, load, save, start, stop, poll, state, fill, paintReport };
-}
-
-// 页面里直接用：把窗口给你的 magpie 桥接进来。
-export function mountRelayPage(bridge) {
-  const page = createRelayPage({ magpie: bridge, doc: document });
-  return page.mount().then(() => page);
-}
-
-if (typeof window !== "undefined" && window.magpie && typeof document !== "undefined" && document.getElementById("relay")) {
-  void mountRelayPage(window.magpie);
-}
-
-// 页面里的外链：插件页帧是 sandbox="allow-scripts"，没有 allow-popups / allow-top-navigation，
-// <a href> 点了不会有反应。统一交给宿主用系统默认浏览器打开（magpie:open-external，只认 http/https）。
-if (typeof document !== "undefined") {
-  document.addEventListener("click", (event) => {
-    const node = event.target instanceof Element ? event.target.closest("[data-open-url]") : null;
-    if (!node) return;
-    event.preventDefault();
-    const url = node.getAttribute("data-open-url") || "";
-    const bridge = globalThis.magpie;
-    if (bridge && typeof bridge.call === "function" && /^https?:\/\//i.test(url)) {
-      void bridge.call("magpie:open-external", { url }).catch(() => {});
-    }
-  });
 }

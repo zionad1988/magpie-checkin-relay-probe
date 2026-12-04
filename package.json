@@ -1,12 +1,17 @@
 {
   "name": "@fish-under-sea/magpie-checkin-relay-probe",
-  "version": "1.2.2",
-  "description": "Magpie 的一个页面插件，页内两页切换：自动签到（厂商账号、今日积分、连签）与中转站探针（行为指纹复核）。两页的代码与图标原样保留，只多一层切换壳与桥转发。",
+  "version": "1.2.2-vanilla.1",
+  "description": "Magpie 页面插件（原版 Magpie 兼容版）：页内双标签切换，多厂商每日签到面板与中转站行为指纹探针。",
   "type": "module",
+  "main": "./index.mjs",
   "license": "MIT",
   "files": [
+    "index.mjs",
+    "lib",
     "page",
+    "ui",
     "README.md",
+    "README.en.md",
     "LICENSE"
   ],
   "keywords": [
@@ -17,14 +22,11 @@
     "relay-probe"
   ],
   "scripts": {
-    "test": "node --test --test-isolation=none test/*.test.mjs"
+    "test": "node --test \"test/*.test.mjs\""
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Fish-under-sea/magpie-checkin-relay-probe.git"
-  },
-  "publishConfig": {
-    "access": "public"
+    "url": "git+https://github.com/zionad1988/magpie-checkin-relay-probe.git"
   },
   "magpie": {
     "icon": "page/icon.png",
@@ -36,27 +38,15 @@
         "en": "Check-in & probe"
       },
       "file": "page/index.html",
-      "icon": "page/icon.svg"
+      "icon": "page/icon.svg",
+      "service": {
+        "port": 3489,
+        "option": "port"
+      }
     },
-    "permissions": [
-      "checkin:state"
-    ],
-    "calls": [
-      "checkin:set-provider",
-      "checkin:set-account",
-      "checkin:run",
-      "checkin:refresh",
-      "brand:status",
-      "brand:set",
-      "relay:view",
-      "relay:save",
-      "relay:start",
-      "relay:status",
-      "relay:stop",
-      "magpie:open-external"
-    ],
     "options": {
-      "collapsed": true
+      "collapsed": true,
+      "port": 3489
     }
   }
 }
